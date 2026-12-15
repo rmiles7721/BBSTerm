@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone book is backed up; encrypted passwords are not (their key never leaves the phone). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="secrets.xml" />
+</full-backup-content>
