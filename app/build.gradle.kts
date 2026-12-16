@@ -11,8 +11,8 @@ android {
         applicationId = "net.shadowscope.bbsterm"
         minSdk = 26          // Android 8.0
         targetSdk = 37       // Android 17
-        versionCode = 11
-        versionName = "0.5.5"
+        versionCode = 12
+        versionName = "0.6.0"
     }
 
     // A fixed debug key kept in the project, so every debug build (Android

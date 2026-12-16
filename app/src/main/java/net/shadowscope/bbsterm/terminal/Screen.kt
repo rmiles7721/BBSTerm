@@ -45,6 +45,9 @@ class Screen(cols: Int, rows: Int) {
     /** Bumped on every change so the UI can tell when to redraw. */
     @Volatile var version = 0L
 
+    /** Kitty graphics pictures and where they are shown. */
+    val kitty = KittyImages()
+
     init { clearAll(DEFAULT_ATTR) }
 
     fun resize(newCols: Int, newRows: Int) {
@@ -57,8 +60,9 @@ class Screen(cols: Int, rows: Int) {
         clearAll(DEFAULT_ATTR)
     }
 
+    /** Blanks the whole screen; pictures shown on it go too (their data stays stored). */
     fun clearAll(attr: Int) {
-        glyphs.fill(SPACE); attrs.fill(attr); markAllDirty()
+        glyphs.fill(SPACE); attrs.fill(attr); kitty.clearPlacements(); markAllDirty()
     }
 
     fun markAllDirty() { dirty.fill(true); version++ }
@@ -104,6 +108,7 @@ class Screen(cols: Int, rows: Int) {
         System.arraycopy(glyphs, (top + count) * cols, glyphs, top * cols, (bottom - top + 1 - count) * cols)
         System.arraycopy(attrs, (top + count) * cols, attrs, top * cols, (bottom - top + 1 - count) * cols)
         eraseRows(bottom - count + 1, bottom + 1, attr)
+        kitty.scrolledUp(top, bottom, count)
         for (y in top..bottom) dirty[y] = true
         version++
     }
@@ -116,6 +121,7 @@ class Screen(cols: Int, rows: Int) {
         System.arraycopy(glyphs, top * cols, glyphs, (top + count) * cols, (bottom - top + 1 - count) * cols)
         System.arraycopy(attrs, top * cols, attrs, (top + count) * cols, (bottom - top + 1 - count) * cols)
         eraseRows(top, top + count, attr)
+        kitty.scrolledDown(top, bottom, count)
         for (y in top..bottom) dirty[y] = true
         version++
     }

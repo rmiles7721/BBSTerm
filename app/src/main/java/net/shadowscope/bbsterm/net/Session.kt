@@ -5,6 +5,8 @@ import net.shadowscope.bbsterm.audio.TermCache
 import net.shadowscope.bbsterm.data.Entry
 import net.shadowscope.bbsterm.terminal.AnsiParser
 import net.shadowscope.bbsterm.terminal.Cp437
+import net.shadowscope.bbsterm.terminal.KImage
+import net.shadowscope.bbsterm.terminal.KittyGraphics
 import net.shadowscope.bbsterm.terminal.Screen
 import net.shadowscope.bbsterm.transfer.DownloadSink
 import net.shadowscope.bbsterm.transfer.Transfer
@@ -73,8 +75,12 @@ class Session(val entry: Entry, private val password: String?) {
             respond = { sendRaw(it) },
             soundOn = { soundEnabled },
             tmpDir = tempDir,
+            opusSupported = android.os.Build.VERSION.SDK_INT >= 29,   // Ogg Opus extractor: Android 10+
         )
     }
+
+    /** Kitty graphics pictures (APC "G" strings), drawn over the text by TerminalView. */
+    private val kitty = KittyGraphics(screen, respond = { sendRaw(it) }, decodePng = { decodePng(it) })
 
     val parser = AnsiParser(
         screen,
@@ -82,7 +88,13 @@ class Session(val entry: Entry, private val password: String?) {
         respond = { sendRaw(it) },
         onBell = { onBell() },
         onMusic = { apc.music(it) },
-        onApc = { b, n -> apc.handle(b, n) },
+        onApc = { b, n ->
+            when {
+                n > 0 && b[0] == 'G'.code.toByte() -> kitty.handle(b, n)                      // Kitty graphics
+                n > 1 && b[0] == 'A'.code.toByte() && b[1] != ';'.code.toByte() -> apc.tap(b, n)   // TAP sound
+                else -> apc.handle(b, n)                                                      // SyncTERM:
+            }
+        },
         onResize = { c, r -> resizeScreen(c, r) },
     )
 
@@ -326,6 +338,21 @@ class Session(val entry: Entry, private val password: String?) {
     fun sendUserName() { if (entry.username.isNotEmpty()) sendText(entry.username + "\r") }
     fun sendPassword() { if (!password.isNullOrEmpty()) sendText(password + "\r") }
     val hasPassword get() = !password.isNullOrEmpty()
+
+    /** PNG bytes to a Kitty picture (Android's decoder; ARGB, not premultiplied). */
+    private fun decodePng(bytes: ByteArray): KImage? {
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+            inPremultiplied = false
+        }
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        try {
+            if (bmp.width.toLong() * bmp.height > KittyGraphics.MAX_PIXELS) return null
+            val px = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            return KImage(0, bmp.width, bmp.height, px)
+        } finally { bmp.recycle() }
+    }
 }
 
 /** The connection the terminal screen is showing (kept across screen rotation). */

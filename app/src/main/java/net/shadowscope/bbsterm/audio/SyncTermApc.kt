@@ -32,7 +32,22 @@ class SyncTermApc(
     private val respond: (ByteArray) -> Unit,
     private val soundOn: () -> Boolean,
     private val tmpDir: File?,
+    /** Android can decode Ogg Opus (Android 10 and later): offered to TAP. */
+    opusSupported: Boolean = false,
 ) {
+    /** TAP sound (APC "A a=..." strings); shares this sound engine and worker. */
+    private val tap = Tap(
+        respond = respond,
+        soundOn = soundOn,
+        opus = opusSupported && tmpDir != null,
+        decodeOpus = { AudioDecoder.decode(it, tmpDir) },
+        mixer = { eng()?.mixer },
+        later = { later(it) },
+    )
+
+    /** One TAP string (first byte 'A'). */
+    fun tap(b: ByteArray, len: Int) = tap.handle(b, len)
+
     private var engine: SoundEngine? = null
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "bbs-sound").apply { isDaemon = true } }
     @Volatile private var closed = false
@@ -55,7 +70,7 @@ class SyncTermApc(
 
     fun close() {
         closed = true
-        later { engine?.release(); engine = null }
+        later { tap.clear(); engine?.release(); engine = null }
         worker.shutdown()
     }
 

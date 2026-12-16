@@ -8,11 +8,18 @@ package net.shadowscope.bbsterm.audio
  *  - channel 0: music (ANSI music lands here)
  *  - channel 1: foreground effects (not used by APC Queue)
  *  - channels 2-15: for the BBS, starting at -12 dB
+ *  - channels 16-17: TAP (terminal audio protocol) effects and music buses,
+ *    one sound at a time each; not reachable from SyncTERM commands
  *
  * No Android here, so the mixing can be tested on a PC.  [mix] is called by
  * the output thread; everything else by the command thread; [lock] keeps them apart.
  */
 class Mixer(private val onStopped: (Int) -> Unit = {}) {
+    companion object {
+        const val TAP_EFFECTS = 16
+        const val TAP_MUSIC = 17
+    }
+
     val lock = Object()
     val slots = arrayOfNulls<ShortArray>(256)
 
@@ -25,6 +32,18 @@ class Mixer(private val onStopped: (Int) -> Unit = {}) {
         var pos = 0                       // frame
         var decayTotal = 0; var decayLeft = 0   // overlay fade-out (Flush O=, crossfade)
         val frames get() = data.size / 2
+        /** Extra times to play after this one (TAP L=); [loop] = forever. */
+        var loopsLeft = 0L
+        /** TAP cue id (-1: not a TAP sound). */
+        var tag = -1L
+
+        /** At the end of the data: start again (true) or finish (false). */
+        fun rewind(): Boolean {
+            if (frames <= 0) return false
+            if (loop) { pos = 0; return true }
+            if (loopsLeft > 0) { loopsLeft--; pos = 0; return true }
+            return false
+        }
     }
 
     class Chan(base: Float) {
@@ -38,7 +57,7 @@ class Mixer(private val onStopped: (Int) -> Unit = {}) {
         val busy get() = queue.isNotEmpty() || decaying.isNotEmpty()
     }
 
-    val chans = Array(16) { Chan(if (it >= 2) Pcm.db(-12.0) else 1f) }
+    val chans = Array(18) { Chan(if (it in 2..15) Pcm.db(-12.0) else 1f) }
 
     /** True while anything is playing. */
     fun active(): Boolean = synchronized(lock) { chans.any { it.busy } }
@@ -108,6 +127,47 @@ class Mixer(private val onStopped: (Int) -> Unit = {}) {
         }
     }
 
+    // ---- TAP buses (channels 16 and 17) -------------------------------------
+
+    /**
+     * Starts TAP cue [tag] on bus channel [ch] from frame [startFrame], replacing
+     * what the bus is playing (faded out over [fadeFrames], which also fades the
+     * new one in).  [loops] extra plays, or -1 for forever.
+     */
+    fun tapStart(ch: Int, tag: Long, data: ShortArray, startFrame: Int, loops: Long, gain: Float, fadeFrames: Int) {
+        if (ch !in TAP_EFFECTS..TAP_MUSIC || data.isEmpty()) return
+        synchronized(lock) {
+            val c = chans[ch]
+            stopLocked(c, -1, fadeFrames)
+            val v = Voice(data, if (startFrame == 0) fadeFrames else 0, 0, loops < 0, gain, gain)
+            v.loopsLeft = loops.coerceAtLeast(0); v.tag = tag
+            v.pos = startFrame.coerceIn(0, (v.frames - 1).coerceAtLeast(0))
+            c.queue.addLast(v)
+            c.running = true
+            lock.notifyAll()
+        }
+    }
+
+    /** Stops TAP cue [tag] (-1: whatever plays) on [ch]; returns the frame it was at, or -1. */
+    fun tapStop(ch: Int, tag: Long, fadeFrames: Int): Int {
+        if (ch !in TAP_EFFECTS..TAP_MUSIC) return -1
+        synchronized(lock) { return stopLocked(chans[ch], tag, fadeFrames) }
+    }
+
+    /** The TAP cue playing on [ch], or -1. */
+    fun tapPlaying(ch: Int): Long = synchronized(lock) { chans.getOrNull(ch)?.queue?.firstOrNull()?.tag ?: -1L }
+
+    private fun stopLocked(c: Chan, tag: Long, fadeFrames: Int): Int {
+        val head = c.queue.firstOrNull() ?: return -1
+        if (tag >= 0 && head.tag != tag) return -1
+        c.queue.clear()
+        if (fadeFrames > 0) {
+            head.decayTotal = fadeFrames; head.decayLeft = fadeFrames; head.loop = false; head.loopsLeft = 0
+            c.decaying += head
+        }
+        return head.pos
+    }
+
     fun armUpdate(ch: Int) { if (ch in 0..15) synchronized(lock) { chans[ch].updateArmed = true } }
 
     /** Mixes [frames] frames into [out] (stereo shorts). */
@@ -129,7 +189,7 @@ class Mixer(private val onStopped: (Int) -> Unit = {}) {
                     while (true) {
                         val v = c.queue.firstOrNull() ?: break
                         if (v.pos >= v.frames) {
-                            if (v.loop && v.frames > 0) v.pos = 0 else { c.queue.removeFirst(); continue }
+                            if (!v.rewind()) { c.queue.removeFirst(); continue }
                         }
                         val g = env(v)
                         l += v.data[v.pos * 2] * g * v.gainL
@@ -143,7 +203,7 @@ class Mixer(private val onStopped: (Int) -> Unit = {}) {
                         while (it.hasNext()) {
                             val v = it.next()
                             if (v.decayLeft <= 0) { it.remove(); continue }
-                            if (v.pos >= v.frames) { if (v.loop && v.frames > 0) v.pos = 0 else { it.remove(); continue } }
+                            if (v.pos >= v.frames) { if (!v.rewind()) { it.remove(); continue } }
                             val g = env(v) * v.decayLeft.toFloat() / v.decayTotal
                             l += v.data[v.pos * 2] * g * v.gainL
                             r += v.data[v.pos * 2 + 1] * g * v.gainR

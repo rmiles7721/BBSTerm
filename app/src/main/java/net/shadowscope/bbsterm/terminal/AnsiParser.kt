@@ -15,8 +15,8 @@ package net.shadowscope.bbsterm.terminal
  * report BBSes use to detect ANSI and the screen size.
  *
  * ANSI music (ESC[| ... ^N, ESC[N ... ^N and, when enabled, ESC[M ... ^N)
- * goes to [onMusic]; APC strings (SyncTERM sound and file cache commands) go
- * to [onApc]; DCS strings (sixel graphics) go to [onDcs].  OSC is skipped.
+ * goes to [onMusic]; APC strings (SyncTERM sound and file cache commands,
+ * Kitty graphics, TAP sound) go to [onApc]; DCS strings go to [onDcs].  OSC is skipped.
  *
  * To ESC[c it answers as a CTerm (SyncTERM) terminal, which is what makes
  * doors and BBSes ask for and send SyncTERM sound.
@@ -34,6 +34,9 @@ class AnsiParser(
     /** The BBS asked for a different screen size (columns, rows): ESC[=1h / ESC[=3h
      *  (the ANSI.SYS 40x25 / 80x25 modes) or xterm's ESC[8;rows;cols t. */
     private val onResize: (Int, Int) -> Unit = { _, _ -> },
+    /** Character cell size in pixels, for the ESC[14t / ESC[16t reports (Kitty pictures
+     *  are drawn in these pixels): 8 across, as tall as the font. */
+    private val cellSize: () -> Pair<Int, Int> = { 8 to (if (screen.rows > 30) 8 else 16) },
 ) {
     /** When true, ESC[M with no parameters also starts ANSI music (the old
      *  BananaCom/Qmodem convention).  Off by default because a bare ESC[M
@@ -289,6 +292,15 @@ class AnsiParser(
             return
         }
         if (intermediate != 0) {    // e.g. "CSI n SP D" font selection: ignore
+            return
+        }
+        if (final == 't' && nParams <= 1) {      // xterm window reports
+            val (cw, ch) = cellSize()
+            when (p(0, 0)) {
+                14 -> respond("\u001b[4;${screen.rows * ch};${screen.cols * cw}t".toByteArray())
+                16 -> respond("\u001b[6;$ch;${cw}t".toByteArray())
+                18 -> respond("\u001b[8;${screen.rows};${screen.cols}t".toByteArray())
+            }
             return
         }
         if (final == 't' && p(0, 0) == 8) {     // xterm: resize to rows;cols (0 = keep)

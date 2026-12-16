@@ -153,6 +153,27 @@ connection is kept either way.
 * Settings → Sound → "Play BBS sounds and music" turns it all off (the
   queries then say there's no sound).
 
+### 12. Kitty pictures and TAP sound (0.6.0)
+
+For doors written with [bbs-common](https://github.com/pridkett/bbs-common):
+
+* **Kitty graphics** (APC `G…`): store (`a=t`), store and show (`a=T`), show
+  (`a=p`, with source rectangles, cell offsets, `c`/`r` scaling and z order),
+  delete (`a=d` by all / id / placement / cursor / cell / column / row / z;
+  capitals also free the data), query (`a=q`), and in-place edits of a stored
+  picture (`a=f` / `a=c` on frame 1).  PNG, RGB and RGBA, zlib, chunked
+  uploads, quiet replies.  Animation is answered "not supported", so doors
+  send whole pictures instead.  Pictures are drawn over the text in font
+  pixels (8x16 per character, 8x8 on 50-row screens: the same as SyncTERM),
+  move with the text when it scrolls and go away on clear screen; `ESC[14t`,
+  `ESC[16t` and `ESC[18t` report the sizes.  Up to 64 MB of pictures are kept,
+  least recently used first out.
+* **TAP sound** (terminal audio protocol, APC `A a=…`, complete clips with the
+  `rg-mix-1` extension): query, chunked upload of raw 16-bit PCM or Ogg Opus
+  (Android 10 and later), play / pause / resume / stop with volume, loops and
+  fades, delete.  Two buses, effects and music, one sound at a time on each,
+  mixed with the SyncTERM sound.  The Sound setting turns it off too.
+
 ---
 
 ## Roadmap
@@ -192,9 +213,10 @@ Requirements: Android 8.0 (API 26) or newer; targets Android 17 (API 37).
 
 ```
 app/src/main/java/net/shadowscope/bbsterm/
-  terminal/  Screen (virtual screen), AnsiParser, Cp437, BitmapFont
+  terminal/  Screen (virtual screen), AnsiParser, Cp437, BitmapFont,
+             KittyGraphics + KittyImages (Kitty pictures)
   net/       Telnet (protocol layer), Session (socket -> telnet -> parser / transfer)
-  audio/     SyncTermApc (APC commands), TermCache, Mixer + SoundEngine (AudioTrack),
+  audio/     SyncTermApc (APC commands), Tap (TAP sound), TermCache, Mixer + SoundEngine (AudioTrack),
              AudioDecoder (WAV + MediaCodec), AnsiMusic, Pcm
   transfer/  Zmodem/Xmodem receivers and senders, ZmodemDetector, AndroidDownloads/Uploads
   data/      PhoneBook + Entry, SecretStore (Keystore), SynctermList, Settings

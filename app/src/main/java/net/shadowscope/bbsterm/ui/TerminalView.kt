@@ -24,6 +24,8 @@ import androidx.core.view.WindowInsetsCompat
 import net.shadowscope.bbsterm.net.Session
 import net.shadowscope.bbsterm.terminal.AnsiParser
 import net.shadowscope.bbsterm.terminal.BitmapFont
+import net.shadowscope.bbsterm.terminal.KImage
+import net.shadowscope.bbsterm.terminal.Placement
 import net.shadowscope.bbsterm.terminal.Screen
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
@@ -168,13 +170,55 @@ class TerminalView(context: Context) : View(context) {
         }
     }
 
+    // ---- Kitty graphics pictures -------------------------------------------
+
+    private val pictureCache = java.util.WeakHashMap<KImage, Pair<Int, Bitmap>>()
+    private val srcRect = android.graphics.Rect()
+    private val dstRect = android.graphics.RectF()
+
+    /** The placements to draw, lowest z first, each with an Android copy of its picture.  Screen locked. */
+    private fun kittyBitmaps(s: Screen): List<Pair<Placement, Bitmap>> {
+        val ps = s.kitty.placements
+        if (ps.isEmpty()) { if (pictureCache.isNotEmpty()) pictureCache.clear(); return emptyList() }
+        val out = ArrayList<Pair<Placement, Bitmap>>(ps.size)
+        for (p in ps.sortedBy { it.z }) {
+            val img = p.image
+            val cached = pictureCache[img]
+            val bmp = if (cached != null && cached.first == img.version) cached.second else {
+                val b = try { Bitmap.createBitmap(img.pixels, img.width, img.height, Bitmap.Config.ARGB_8888) }
+                        catch (_: Throwable) { null } ?: continue
+                pictureCache[img] = img.version to b
+                b
+            }
+            out += p to bmp
+        }
+        return out
+    }
+
+    /** Draws one placement in font pixels (picture pixels are font pixels). */
+    private fun drawPicture(canvas: Canvas, p: Placement, bmp: Bitmap, cw: Int, ch: Int) {
+        val x = (p.col * cw + p.offX).toFloat(); val y = (p.row * ch + p.offY).toFloat()
+        var w = p.srcW.toFloat(); var h = p.srcH.toFloat()
+        when (p.fit) {
+            Placement.Fit.BOX -> { w = (p.cols * cw - p.offX).toFloat(); h = (p.rows * ch - p.offY).toFloat() }
+            Placement.Fit.COLS -> { w = (p.cols * cw - p.offX).toFloat(); h = w * p.srcH / p.srcW }
+            Placement.Fit.ROWS -> { h = (p.rows * ch - p.offY).toFloat(); w = h * p.srcW / p.srcH }
+            Placement.Fit.NATURAL -> {}
+        }
+        srcRect.set(p.srcX, p.srcY, p.srcX + p.srcW, p.srcY + p.srcH)
+        dstRect.set(x, y, x + w, y + h)
+        canvas.drawBitmap(bmp, srcRect, dstRect, paint)
+    }
+
     override fun onDraw(canvas: Canvas) {
         redrawPending.set(false)
         val sess = session ?: return
         val s = sess.screen
         val cx: Int; val cy: Int; val curVisible: Boolean; val curColor: Int
+        val pictures: List<Pair<Placement, Bitmap>>
         synchronized(s) {
             renderFrame(s)
+            pictures = kittyBitmaps(s)
             cx = s.cursorX.coerceIn(0, s.cols - 1); cy = s.cursorY.coerceIn(0, s.rows - 1)
             curVisible = s.cursorVisible
             curColor = PAL[Screen.fgOf(s.attrAt(cx, cy))]
@@ -213,6 +257,7 @@ class TerminalView(context: Context) : View(context) {
         canvas.scale(scale, scale)
         canvas.translate(-offX * f.width, -offY * f.height)
         canvas.drawBitmap(bmp, 0f, 0f, paint)
+        for ((p, pic) in pictures) drawPicture(canvas, p, pic, f.width, f.height)
         if (curVisible && blinkOn && hasFocus() && sess.state == Session.State.CONNECTED) {
             val h = max(2f, f.height / 8f)
             cursorPaint.color = curColor
