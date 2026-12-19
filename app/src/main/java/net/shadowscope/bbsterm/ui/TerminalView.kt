@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 import net.shadowscope.bbsterm.net.Session
 import net.shadowscope.bbsterm.terminal.AnsiParser
 import net.shadowscope.bbsterm.terminal.BitmapFont
+import net.shadowscope.bbsterm.terminal.Links
 import net.shadowscope.bbsterm.terminal.Screen
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
@@ -260,10 +261,13 @@ class TerminalView(context: Context) : View(context) {
 
         override fun onLongPress(e: MotionEvent) {
             val s = session?.screen ?: return
-            val text = synchronized(s) { s.text().trimEnd() }
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("BBS screen", text))
-            Toast.makeText(context, "Screen text copied", Toast.LENGTH_SHORT).show()
+            val (cw, ch) = cellScale()
+            val col = kotlin.math.floor(offX + e.x / cw).toInt()
+            val row = kotlin.math.floor(offY + e.y / ch).toInt()
+            val (text, url) = synchronized(s) {
+                s.text().trimEnd() to Links.atCell({ s.rowText(it) }, s.rows, s.cols, row, col)
+            }
+            showTextMenu(text, url)
         }
     })
 
@@ -280,6 +284,67 @@ class TerminalView(context: Context) : View(context) {
             return true
         }
     })
+
+    /**
+     * Long-press menu: the link under the finger (open in the browser / copy it), copy the
+     * whole screen, pick part of it to copy, or paste the clipboard to the BBS.
+     */
+    private fun showTextMenu(text: String, url: String?) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (url != null) {
+            items += "Open link in browser" to { openLink(url) }
+            items += "Copy link" to { copy("Link", url) }
+        }
+        items += "Copy screen text" to { copy("BBS screen", text) }
+        items += "Select text to copy…" to { showSelectDialog(text) }
+        if (clip.isNotEmpty()) items += "Paste to the BBS" to {
+            session?.sendText(clip.replace("\r\n", "\r").replace('\n', '\r'))
+        }
+        android.app.AlertDialog.Builder(context)
+            .setTitle(url ?: "Screen text")
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun copy(label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        // Android 13+ shows its own "copied" bubble
+        if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openLink(url: String) {
+        try {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(Links.forBrowser(url))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(context, "No app on this phone can open that link", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** The screen's text in a box where any part can be selected and copied. */
+    private fun showSelectDialog(text: String) {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val tv = android.widget.TextView(context).apply {
+            setText(text)
+            setTextIsSelectable(true)
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 11f
+            setPadding(pad, pad, pad, pad)
+        }
+        val scroll = android.widget.ScrollView(context).apply {
+            addView(android.widget.HorizontalScrollView(context).apply { addView(tv) })
+        }
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Long-press to select, then Copy")
+            .setView(scroll)
+            .setPositiveButton("Copy all") { _, _ -> copy("BBS screen", text) }
+            .setNegativeButton("Done", null)
+            .show()
+    }
 
     /** A tap (or an accessibility click) shows or hides the keyboard. */
     override fun performClick(): Boolean {
