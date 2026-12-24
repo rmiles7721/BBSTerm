@@ -187,19 +187,6 @@ class AnsiParserTest {
         assertEquals(listOf("\u001b[<0;2;4c", "\u001b[?2;0;640;400S", "\u001b[=3;16;8n"), r)
     }
 
-    /** A real picture made by libsixel, when SIXEL_FILE names one (see SIXEL_OUT). */
-    @Test fun realPicture() {
-        val f = System.getenv("SIXEL_FILE") ?: return
-        val (s, p) = term()
-        val data = java.io.File(f).readBytes()
-        val t = System.nanoTime()
-        p.feed("\u001b[2;10H"); p.feed(data)
-        println("decoded ${data.size} bytes in ${(System.nanoTime() - t) / 1000000} ms")
-        val out = java.awt.image.BufferedImage(640, 400, java.awt.image.BufferedImage.TYPE_INT_RGB)
-        out.setRGB(0, 0, 640, 400, s.picture!!, 0, 640)
-        javax.imageio.ImageIO.write(out, "png", java.io.File(System.getenv("SIXEL_OUT")))
-    }
-
     @Test fun twoFiftySixColourFoldsToSixteen() {
         val (s, p) = term()
         p.feed("\u001b[38;5;196mR\u001b[38;2;0;0;170mB")
