@@ -55,7 +55,8 @@ class SoundTest {
         p.feed("\u001b_SyncTERM:Q;JXL\u001b\\\u001b_SyncTERM:Q;libsndfile\u001b\\" +
                "\u001b_SyncTERM:Q;libsndfileFormat;32;96\u001b\\\u001b_SyncTERM:Q;libsndfileFormat;1;5\u001b\\" +
                "\u001b[<0c\u001b[?2;1S\u001b[5n")
-        assertEquals("\u001b[=1;0-n\u001b[=7;100;1n\u001b[=7;101;32;96;1n\u001b[=7;101;1;5;1n\u001b[0n",
+        assertEquals("\u001b[=1;0-n\u001b[=7;100;1n\u001b[=7;101;32;96;1n\u001b[=7;101;1;5;1n" +
+            "\u001b[<0;2;4c\u001b[?2;0;640;400S\u001b[0n",        // pictures: yes, up to 640 x 400
             out.toString("ISO-8859-1"))
     }
 
