@@ -164,6 +164,14 @@ class TerminalView(context: Context) : View(context) {
                     base += w
                 }
             }
+            val pic = s.picture
+            if (pic != null && s.pictureRows[y]) {          // a sixel picture over the characters
+                for (line in 0 until f.height) {
+                    val from = (y * s.cellH + line * s.cellH / f.height) * w
+                    val to = (y * f.height + line) * w
+                    for (x in 0 until w) { val v = pic[from + x]; if (v != 0) pixels[to + x] = v }
+                }
+            }
             rowHasBlink[y] = blinkSeen
             bmp.setPixels(pixels, y * f.height * w, w, 0, y * f.height, w, f.height)
         }

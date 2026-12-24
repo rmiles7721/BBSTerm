@@ -16,7 +16,8 @@ package net.shadowscope.bbsterm.terminal
  *
  * ANSI music (ESC[| ... ^N, ESC[N ... ^N and, when enabled, ESC[M ... ^N)
  * goes to [onMusic]; APC strings (SyncTERM sound and file cache commands) go
- * to [onApc]; DCS strings (sixel graphics) go to [onDcs].  OSC is skipped.
+ * to [onApc].  Sixel pictures (DCS ... q) are drawn on the screen's picture
+ * layer; other DCS strings go to [onDcs].  OSC is skipped.
  *
  * To ESC[c it answers as a CTerm (SyncTERM) terminal, which is what makes
  * doors and BBSes ask for and send SyncTERM sound.
@@ -43,6 +44,11 @@ class AnsiParser(
         get() = musicMode == 2
         set(v) { musicMode = if (v) 2 else 1 }
     private var musicMode = 1
+
+    private val sixel = Sixel()
+    /** ESC[?80h (as at the start): a picture starts at the cursor and scrolls the
+     *  screen when it is too tall; ESC[?80l: it starts top left and never scrolls. */
+    private var sixelScroll = true
 
     private enum class St { GROUND, ESC, CSI, STRING, STRING_ESC, MUSIC }
 
@@ -86,6 +92,7 @@ class AnsiParser(
         bold = false; blink = false; reverse = false; conceal = false
         screen.scrollTop = 0; screen.scrollBottom = screen.rows - 1
         screen.autoWrap = true; screen.cursorVisible = true; screen.iceColors = false
+        sixelScroll = true
         screen.clearAll(Screen.DEFAULT_ATTR)
         screen.cursorX = 0; screen.cursorY = 0; screen.wrapPending = false
     }
@@ -140,11 +147,32 @@ class AnsiParser(
     private fun endString() {
         st = St.GROUND
         when (stringKind) {
-            'P'.code -> onDcs(String(stringBuf, 0, stringLen, Charsets.ISO_8859_1))
+            'P'.code -> if (!drawSixel()) onDcs(String(stringBuf, 0, stringLen, Charsets.ISO_8859_1))
             '_'.code -> onApc(stringBuf, stringLen)
         }
         stringLen = 0
         if (stringBuf.size > 65536) stringBuf = ByteArray(4096)     // don't hold on to a big upload's buffer
+    }
+
+    /** The string is a sixel picture: draw it.  False = it is something else. */
+    private fun drawSixel(): Boolean {
+        var i = 0
+        while (i < stringLen && (stringBuf[i] in 48..57 || stringBuf[i] == ';'.code.toByte())) i++
+        if (i >= stringLen || stringBuf[i] != 'q'.code.toByte()) return false
+        val s = screen
+        val cw = s.cellW; val ch = s.cellH
+        val left = if (sixelScroll) s.cursorX * cw else 0
+        val bg = PALETTE[if (reverse) fg else bg] or (0xFF shl 24)
+        val img = sixel.decode(stringBuf, stringLen, s.cols * cw - left, 4096, bg) ?: return true
+        if (!sixelScroll) { s.drawPicture(img, 0, 0); return true }
+        val tall = (img.height + ch - 1) / ch
+        val end = s.cursorY + tall - 1
+        val over = (end - (if (s.cursorY <= s.scrollBottom) s.scrollBottom else s.rows - 1)).coerceAtLeast(0)
+        if (over > 0 && s.cursorY <= s.scrollBottom) s.scrollUp(s.scrollTop, s.scrollBottom, over, eraseAttr())
+        s.drawPicture(img, left, (s.cursorY - over) * ch)
+        s.wrapPending = false
+        s.cursorY = (end - over).coerceIn(0, s.rows - 1)       // on the picture's last row, as xterm does
+        return true
     }
 
     private fun ground(b: Int) {
@@ -266,10 +294,22 @@ class AnsiParser(
                         7 -> s.autoWrap = on
                         25 -> s.cursorVisible = on
                         33 -> s.iceColors = on          // SyncTERM: blink -> bright background
+                        80 -> sixelScroll = on
                     }
                 }
             }
+            if (final == 'S' && p(0, 0) == 2 && p(1, 0) in intArrayOf(1, 4))      // how big can a picture be?
+                respond("\u001b[?2;0;${s.cols * s.cellW};${s.rows * s.cellH}S".toByteArray())
+            else if (final == 'S' && p(0, 0) == 1 && p(1, 0) in intArrayOf(1, 4)) respond("\u001b[?1;0;1024S".toByteArray())
             s.version++
+            return
+        }
+        if (privateMark == '<'.code && final == 'c' && p(0, 0) == 0) {    // SyncTERM's "what can you do": bright backgrounds, pictures
+            respond("\u001b[<0;2;4c".toByteArray())
+            return
+        }
+        if (privateMark == '='.code && final == 'n' && p(0, 0) == 3) {    // SyncTERM: the size of a character cell
+            respond("\u001b[=3;${s.cellH};${s.cellW}n".toByteArray())
             return
         }
         if (privateMark == '='.code && final == 'M') {     // CTSAM: which sequences start ANSI music

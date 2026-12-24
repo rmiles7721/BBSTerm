@@ -153,6 +153,16 @@ connection is kept either way.
 * Settings → Sound → "Play BBS sounds and music" turns it all off (the
   queries then say there's no sound).
 
+### 12. Pictures (0.6.0)
+
+* **Sixel graphics**, as SyncTERM and libsixel send them: up to 1024 colours
+  (RGB and HLS), repeats, pixel shapes, transparent or filled background.
+  Pictures lie over the character grid, scroll with the text, and go when
+  something is written over them.
+* `ESC[?80l` / `ESC[?80h` (picture at the top left / at the cursor), and the
+  questions programs ask first (`ESC[<c`, `ESC[?2;1S`, `ESC[=3n`), are answered.
+* JPEG XL is not supported; doors then use sixel.
+
 ---
 
 ## Roadmap
@@ -161,10 +171,8 @@ connection is kept either way.
 |---|---|
 | **1 (this)** | Telnet/raw, ANSI/CP437 emulation, 40/80 viewport with keyboard-aware rows, key bar, phone book with import/export, settings, background connection |
 | 2 | SSH and RLogin (file transfers are done); scrollback viewer; capture to file; save screen as .ANS/.PNG; customisable key bar per board |
-| 3 | ~~ANSI music and SyncTERM sound~~ (done in 0.5.0); **sixel graphics** drawn as an image layer on the character grid; more fonts (Amiga Topaz, C64 PETSCII, 9-pixel VGA) |
+| 3 | ~~ANSI music and SyncTERM sound~~ (done in 0.5.0); ~~sixel graphics~~ (done in 0.6.0); more fonts (Amiga Topaz, C64 PETSCII, 9-pixel VGA) |
 
-The parser already collects DCS (sixel) data without printing it as garbage,
-so sixel plugs into it.
 
 ---
 

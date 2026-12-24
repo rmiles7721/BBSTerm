@@ -127,13 +127,77 @@ class AnsiParserTest {
         assertEquals("MFT120L8CDEFG", music)
     }
 
-    @Test fun sixelDcsIsCollectedNotPrinted() {
+    @Test fun sixelIsDrawnNotPrinted() {
+        val (s, p) = term()
+        p.feed("A\u001bPq#0;2;100;0;0~~~\u001b\\")                   // no size given: dots are two lines high
+        assertEquals("A", s.rowText(0))
+        val pic = s.picture!!
+        assertEquals(0xFFFF0000.toInt(), pic[11 * 640 + 8 + 2])
+        assertEquals(0, pic[12 * 640 + 16])
+        assertEquals(0, pic[0])                                       // the A has no picture on it
+    }
+
+    @Test fun sixelSizeRepeatAndColours() {
+        val (s, p) = term()
+        p.feed("\u001b[3;5H\u001bP0;1;0q\"1;1;20;12#1;2;0;100;0!10~$#2;2;0;0;100!10?!10~-#1!20@\u001b\\")
+        val pic = s.picture!!
+        fun at(x: Int, y: Int) = pic[(2 * 16 + y) * 640 + 4 * 8 + x]
+        assertEquals(0xFF00FF00.toInt(), at(0, 0))
+        assertEquals(0xFF00FF00.toInt(), at(9, 5))
+        assertEquals(0xFF0000FF.toInt(), at(10, 0))
+        assertEquals(0xFF00FF00.toInt(), at(19, 6))
+        assertEquals(0, at(0, 7))                                     // P2 = 1: what wasn't painted is left alone
+        assertEquals(0, at(20, 0))
+        p.feed("\u001b[3;5HX")                                        // text takes the picture off its cell only
+        assertEquals(0, at(0, 0)); assertEquals(0xFF0000FF.toInt(), at(10, 0))
+        p.feed("\u001b[2J"); assertTrue(s.picture == null)
+    }
+
+    @Test fun sixelScrollsWithTheText() {
+        val (s, p) = term()
+        p.feed("\u001b[25;1Hlast\u001b[25;1H\u001bPq\"1;1;8;32#3;2;100;100;100!8~-!8~-!8~-!8~-!8~-!8B\u001b\\")
+        assertEquals("last", s.rowText(23))                           // two rows high: one line scrolled
+        assertEquals(24, s.cursorY)
+        assertTrue(s.pictureRows[23] && s.pictureRows[24])
+        p.feed("\u001b[25;1H\n")
+        assertTrue(s.pictureRows[22] && s.pictureRows[23] && !s.pictureRows[24])
+        assertEquals(-1, s.picture!![22 * 16 * 640])
+    }
+
+    @Test fun sixelTopLeftMode() {
+        val (s, p) = term()
+        p.feed("\u001b[10;10H\u001b[?80l\u001bP9;1q#1;2;100;0;0~\u001b\\")
+        assertEquals(0xFFFF0000.toInt(), s.picture!![0])
+        assertEquals(9, s.cursorY)
+    }
+
+    @Test fun otherDcsStringsAreNotPictures() {
         val s = Screen(80, 25)
         var dcs = ""
         val p = AnsiParser(s, onDcs = { dcs = it })
-        p.feed("A\u001bPq#0;2;0;0;0~~~\u001b\\B")
+        p.feed("A\u001bP\$qm\u001b\\B")
         assertEquals("AB", s.rowText(0))
-        assertTrue(dcs.startsWith("q"))
+        assertEquals("\$qm", dcs)
+        assertTrue(s.picture == null)
+    }
+
+    @Test fun answersPictureQuestions() {
+        val (_, p, r) = term()
+        p.feed("\u001b[<c\u001b[?2;1S\u001b[=3n")
+        assertEquals(listOf("\u001b[<0;2;4c", "\u001b[?2;0;640;400S", "\u001b[=3;16;8n"), r)
+    }
+
+    /** A real picture made by libsixel, when SIXEL_FILE names one (see SIXEL_OUT). */
+    @Test fun realPicture() {
+        val f = System.getenv("SIXEL_FILE") ?: return
+        val (s, p) = term()
+        val data = java.io.File(f).readBytes()
+        val t = System.nanoTime()
+        p.feed("\u001b[2;10H"); p.feed(data)
+        println("decoded ${data.size} bytes in ${(System.nanoTime() - t) / 1000000} ms")
+        val out = java.awt.image.BufferedImage(640, 400, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        out.setRGB(0, 0, 640, 400, s.picture!!, 0, 640)
+        javax.imageio.ImageIO.write(out, "png", java.io.File(System.getenv("SIXEL_OUT")))
     }
 
     @Test fun twoFiftySixColourFoldsToSixteen() {

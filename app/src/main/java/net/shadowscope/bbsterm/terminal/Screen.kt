@@ -23,6 +23,20 @@ class Screen(cols: Int, rows: Int) {
     /** Rows changed since the renderer last looked.  Renderer clears them. */
     var dirty = BooleanArray(rows); private set
 
+    /** Size of a character cell in the picture layer (the font's: 8x8 on screens of more than 30 rows). */
+    val cellW get() = 8
+    val cellH get() = if (rows > 30) 8 else 16
+
+    /**
+     * Pictures (sixel) lie over the characters: one ARGB value per font pixel,
+     * 0 = no picture there.  Null until the first picture.  Whatever is written
+     * to a cell afterwards, text or blanks, takes the picture off that cell, and
+     * pictures scroll with the text.
+     */
+    var picture: IntArray? = null; private set
+    /** Rows with something in the picture layer. */
+    var pictureRows = BooleanArray(rows); private set
+
     var cursorX = 0
     var cursorY = 0
     var cursorVisible = true
@@ -51,6 +65,7 @@ class Screen(cols: Int, rows: Int) {
         cols = newCols; rows = newRows
         glyphs = IntArray(cols * rows); attrs = IntArray(cols * rows)
         dirty = BooleanArray(rows)
+        picture = null; pictureRows = BooleanArray(rows)
         scrollTop = 0; scrollBottom = rows - 1
         cursorX = 0; cursorY = 0; wrapPending = false
         scrollback.clear()
@@ -58,7 +73,42 @@ class Screen(cols: Int, rows: Int) {
     }
 
     fun clearAll(attr: Int) {
-        glyphs.fill(SPACE); attrs.fill(attr); markAllDirty()
+        glyphs.fill(SPACE); attrs.fill(attr); clearPicture(); markAllDirty()
+    }
+
+    /** Take every picture off the screen. */
+    fun clearPicture() { picture = null; pictureRows.fill(false) }
+
+    private fun unpicture(y: Int, x0: Int, x1: Int) {
+        val p = picture ?: return
+        if (!pictureRows[y]) return
+        val w = cols * cellW
+        for (line in y * cellH until (y + 1) * cellH) p.fill(0, line * w + x0 * cellW, line * w + x1 * cellW)
+        if (x0 == 0 && x1 == cols) pictureRows[y] = false
+    }
+
+    /** Lay a picture on the screen with its top left corner on pixel ([left], [top]). */
+    fun drawPicture(img: Sixel.Image, left: Int, top: Int) {
+        val w = cols * cellW; val h = rows * cellH
+        val p = picture ?: IntArray(w * h).also { picture = it }
+        val n = minOf(img.width, w - left)
+        if (n <= 0) return
+        for (y in 0 until img.height) {
+            val ty = top + y
+            if (ty < 0 || ty >= h) continue
+            for (x in 0 until n) { val v = img.pixels[y * img.width + x]; if (v != 0) p[ty * w + left + x] = v }
+            val row = ty / cellH
+            pictureRows[row] = true; dirty[row] = true
+        }
+        version++
+    }
+
+    private fun movePicture(from: Int, to: Int, count: Int) {
+        val p = picture ?: return
+        if (count <= 0) return
+        val rowLen = cols * cellW * cellH
+        System.arraycopy(p, from * rowLen, p, to * rowLen, count * rowLen)
+        System.arraycopy(pictureRows, from, pictureRows, to, count)
     }
 
     fun markAllDirty() { dirty.fill(true); version++ }
@@ -69,6 +119,7 @@ class Screen(cols: Int, rows: Int) {
         if (x !in 0 until cols || y !in 0 until rows) return
         val i = y * cols + x
         glyphs[i] = glyph; attrs[i] = attr
+        if (picture != null) unpicture(y, x, x + 1)
         touch(y)
     }
 
@@ -82,6 +133,7 @@ class Screen(cols: Int, rows: Int) {
         if (a >= b) return
         glyphs.fill(SPACE, y * cols + a, y * cols + b)
         attrs.fill(attr, y * cols + a, y * cols + b)
+        unpicture(y, a, b)
         touch(y)
     }
 
@@ -103,6 +155,7 @@ class Screen(cols: Int, rows: Int) {
         }
         System.arraycopy(glyphs, (top + count) * cols, glyphs, top * cols, (bottom - top + 1 - count) * cols)
         System.arraycopy(attrs, (top + count) * cols, attrs, top * cols, (bottom - top + 1 - count) * cols)
+        movePicture(top + count, top, bottom - top + 1 - count)
         eraseRows(bottom - count + 1, bottom + 1, attr)
         for (y in top..bottom) dirty[y] = true
         version++
@@ -115,6 +168,7 @@ class Screen(cols: Int, rows: Int) {
         if (count <= 0) return
         System.arraycopy(glyphs, top * cols, glyphs, (top + count) * cols, (bottom - top + 1 - count) * cols)
         System.arraycopy(attrs, top * cols, attrs, (top + count) * cols, (bottom - top + 1 - count) * cols)
+        movePicture(top, top + count, bottom - top + 1 - count)
         eraseRows(top, top + count, attr)
         for (y in top..bottom) dirty[y] = true
         version++
@@ -127,6 +181,7 @@ class Screen(cols: Int, rows: Int) {
         val row = y * cols
         System.arraycopy(glyphs, row + x, glyphs, row + x + count, cols - x - count)
         System.arraycopy(attrs, row + x, attrs, row + x + count, cols - x - count)
+        unpicture(y, x, cols)
         eraseCells(y, x, x + count, attr)
     }
 
@@ -137,6 +192,7 @@ class Screen(cols: Int, rows: Int) {
         val row = y * cols
         System.arraycopy(glyphs, row + x + count, glyphs, row + x, cols - x - count)
         System.arraycopy(attrs, row + x + count, attrs, row + x, cols - x - count)
+        unpicture(y, x, cols)
         eraseCells(y, cols - count, cols, attr)
     }
 
