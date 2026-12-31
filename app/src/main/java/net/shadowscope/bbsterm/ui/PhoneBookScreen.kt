@@ -165,9 +165,15 @@ fun EntryEditor(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Entry.Protocol.entries.forEach { p ->
                 FilterChip(selected = protocol == p, onClick = {
+                    if (port.toIntOrNull() == protocol.defaultPort) port = p.defaultPort.toString()
                     protocol = p
                 }, label = { Text(p.label) })
             }
+        }
+        if (protocol == Entry.Protocol.SSH) {
+            Text("SSH sends the user name and saved password below if the BBS wants them to connect. " +
+                "Many boards don't, and ask you to log on as usual.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Label("Screen size the BBS sees (columns x rows)")
         Text("Sent to the BBS when you connect; Mystic and others lay out their menus for it.",

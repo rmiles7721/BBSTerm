@@ -27,7 +27,8 @@ object SynctermList {
             val protocol = when (type) {
                 "telnet", "telnets" -> Entry.Protocol.TELNET
                 "raw" -> Entry.Protocol.RAW
-                else -> null       // SSH, RLogin, modem, shell: not supported yet
+                "ssh", "sshna" -> Entry.Protocol.SSH     // sshna: SSH without a login
+                else -> null       // RLogin, modem, shell: not supported yet
             }
             val addr = kv["address"]?.trim().orEmpty()
             if (protocol != null && addr.isNotEmpty()) {
@@ -41,7 +42,7 @@ object SynctermList {
                     Entry(
                         name = n.trim(),
                         host = host,
-                        port = port ?: 23,
+                        port = port ?: protocol.defaultPort,
                         protocol = protocol,
                         cols = c, rows = r,
                         username = kv["username"].orEmpty(),
@@ -80,7 +81,11 @@ object SynctermList {
     fun write(entries: List<Entry>): String = buildString {
         for (e in entries) {
             append('[').append(e.name.replace("[", "(").replace("]", ")")).append("]\r\n")
-            append("\tConnectionType=").append(if (e.protocol == Entry.Protocol.RAW) "Raw" else "Telnet").append("\r\n")
+            append("\tConnectionType=").append(when (e.protocol) {
+                Entry.Protocol.TELNET -> "Telnet"
+                Entry.Protocol.SSH -> "SSH"
+                Entry.Protocol.RAW -> "Raw"
+            }).append("\r\n")
             append("\tAddress=").append(e.host).append("\r\n")
             append("\tPort=").append(e.port).append("\r\n")
             append("\tScreenMode=").append(e.cols).append('x').append(e.rows).append("\r\n")

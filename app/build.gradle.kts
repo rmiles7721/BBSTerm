@@ -11,8 +11,8 @@ android {
         applicationId = "net.shadowscope.bbsterm"
         minSdk = 26          // Android 8.0
         targetSdk = 37       // Android 17
-        versionCode = 13
-        versionName = "0.6.0"
+        versionCode = 14
+        versionName = "0.7.0"
     }
 
     // A fixed debug key kept in the project, so every debug build (Android
@@ -30,7 +30,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {
@@ -51,6 +51,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
 
+    implementation("org.connectbot:sshlib:2.2.53")     // SSH, from ConnectBot
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
+    testImplementation("org.apache.sshd:sshd-core:2.21.0")     // an SSH server for the tests
 }

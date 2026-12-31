@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import net.shadowscope.bbsterm.data.Entry
+import net.shadowscope.bbsterm.data.HostKeys
 import net.shadowscope.bbsterm.data.PhoneBook
 import net.shadowscope.bbsterm.data.Settings
 import net.shadowscope.bbsterm.data.SynctermList
@@ -112,6 +113,7 @@ private fun App() {
         s.soundEnabled = settings.playSounds
         s.cacheRoot = java.io.File(app.filesDir, "syncterm-cache")
         s.tempDir = app.cacheDir
+        s.hostKeys = HostKeys(app)
         Sessions.current = s
         session = s
         s.connect()

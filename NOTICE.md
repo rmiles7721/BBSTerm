@@ -15,3 +15,7 @@ converted from the TrueType outlines to raw 8-pixel-wide bitmaps
 ## Libraries
 
 AndroidX / Jetpack Compose (Apache License 2.0).
+
+SSH: ConnectBot's sshlib, https://github.com/connectbot/sshlib (BSD 3-Clause),
+with the libraries it uses: Tink (Apache License 2.0), KyberKotlin
+(Apache License 2.0), jbcrypt (ISC) and simplesocks.

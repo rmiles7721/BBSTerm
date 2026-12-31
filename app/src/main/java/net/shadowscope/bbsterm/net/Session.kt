@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /**
- * One connection to one BBS: socket -> telnet -> ANSI parser -> screen.
+ * One connection to one BBS: socket -> telnet or SSH -> ANSI parser -> screen.
  * Reading runs on its own thread; writing goes through a single-thread
  * executor so the UI thread never touches the network.
  */
@@ -53,9 +53,34 @@ class Session(val entry: Entry, private val password: String?) {
     @Volatile var hungUpByRemote = false; private set
 
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "bbs-writer").apply { isDaemon = true } }
-    private var socket: Socket? = null
+    @Volatile private var socket: Socket? = null
     private var out: OutputStream? = null
     private var telnet: Telnet? = null
+    @Volatile private var ssh: SshLink? = null
+
+    // ---- SSH ---------------------------------------------------------------------
+    /** Where SSH host keys are remembered; set by the UI before [connect]. */
+    @Volatile var hostKeys: HostKeyStore = HostKeyStore.InMemory()
+    /** What the SSH login is waiting for the user to answer, or null.  Announced as a state change. */
+    @Volatile var question: SshQuestion? = null; private set
+    private val answers = java.util.concurrent.LinkedBlockingQueue<java.util.Optional<String>>()
+
+    /** The user's answer to [question]; null = cancel the connection. */
+    fun answer(text: String?) {
+        if (question == null) return
+        question = null
+        answers.add(java.util.Optional.ofNullable(text))
+        fireState()
+    }
+
+    /** Called on the network thread: shows [q] and waits. */
+    private fun askUser(q: SshQuestion): String? {
+        answers.clear()
+        question = q
+        fireState()
+        if (closing) return null          // hung up just before the question was set
+        return answers.take().orElse(null)
+    }
 
     // ---- sound -------------------------------------------------------------------
     /** Play SyncTERM sound and ANSI music (set from the settings). */
@@ -109,13 +134,18 @@ class Session(val entry: Entry, private val password: String?) {
     private fun run() {
         var input: InputStream? = null
         try {
-            val s = Socket()
-            s.tcpNoDelay = true
-            s.keepAlive = true
-            s.connect(InetSocketAddress(entry.host, entry.port), 20_000)
-            socket = s
-            out = s.getOutputStream()
-            input = s.getInputStream()
+            if (entry.protocol == Entry.Protocol.SSH) {
+                val link = SshLink(entry.host, entry.port, entry.username, password, entry.terminalType.ifBlank { "ANSI" },
+                    entry.cols, entry.rows, hostKeys, ::openSocket, ::askUser)
+                ssh = link
+                link.open()
+                out = link.output
+                input = link.input
+            } else {
+                val s = openSocket()
+                out = s.getOutputStream()
+                input = s.getInputStream()
+            }
             if (entry.protocol == Entry.Protocol.TELNET) {
                 telnet = Telnet(entry.terminalType.ifBlank { "ANSI" }, entry.cols, entry.rows) { writeNow(it) }
                     .also { it.start() }
@@ -131,20 +161,35 @@ class Session(val entry: Entry, private val password: String?) {
                 val data = if (t != null) t.receive(buf, n) else buf.copyOf(n)
                 if (data.isNotEmpty()) deliver(data)
             }
+            ssh?.lost?.let { throw it }     // SSH reports a dropped network as the end of the data
             statusMessage = "Disconnected by remote host"
             if (!closing) hungUpByRemote = true
         } catch (e: Exception) {
-            statusMessage = if (state == State.CONNECTING) "Could not connect: ${e.message ?: e.javaClass.simpleName}"
-                            else if (closing) "Disconnected" else "Connection lost: ${e.message ?: e.javaClass.simpleName}"
+            val cause = if (ssh != null) generateSequence<Throwable>(e) { it.cause }.last() else e   // the SSH library wraps the real reason
+            val why = cause.message ?: cause.javaClass.simpleName
+            statusMessage = if (closing || e is SshCancelled) "Disconnected"
+                            else if (state == State.CONNECTING) "Could not connect: $why" else "Connection lost: $why"
         } finally {
             transfer?.input?.close()
             uploadPending = false
+            question = null
             state = State.DISCONNECTED
             try { socket?.close() } catch (_: Exception) {}
+            try { ssh?.close() } catch (_: Exception) {}
             try { apc.close() } catch (_: Exception) {}
             writer.shutdown()
             onChange(); fireState()
         }
+    }
+
+    private fun openSocket(): Socket {
+        val s = Socket()
+        socket = s
+        if (closing) throw java.net.SocketException("Disconnected")
+        s.tcpNoDelay = true
+        s.keepAlive = true
+        s.connect(InetSocketAddress(entry.host, entry.port), 20_000)
+        return s
     }
 
     @Volatile private var closing = false
@@ -152,6 +197,7 @@ class Session(val entry: Entry, private val password: String?) {
     fun disconnect() {
         closing = true
         statusMessage = "Disconnected"
+        answer(null)
         thread(isDaemon = true) { try { socket?.close() } catch (_: Exception) {} }
     }
 
