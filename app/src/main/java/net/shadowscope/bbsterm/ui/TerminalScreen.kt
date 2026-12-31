@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -51,11 +52,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import net.shadowscope.bbsterm.data.Settings
 import net.shadowscope.bbsterm.net.Session
+import net.shadowscope.bbsterm.net.SshQuestion
 import net.shadowscope.bbsterm.transfer.AndroidDownloads
 import net.shadowscope.bbsterm.transfer.AndroidUploads
 import net.shadowscope.bbsterm.transfer.Progress
@@ -85,6 +90,7 @@ fun TerminalScreen(
     var ctrl by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf(session.state) }
     var status by remember { mutableStateOf(session.statusMessage) }
+    var question by remember { mutableStateOf(session.question) }
     var askDisconnect by remember { mutableStateOf(false) }
     var view: TerminalView? by remember { mutableStateOf(null) }
     var xfer: Progress? by remember { mutableStateOf(session.transfer?.progress) }
@@ -130,7 +136,7 @@ fun TerminalScreen(
         session.followModeSwitches = settings.followModeSwitches
         session.onStateChange = {
             (context as? Activity)?.runOnUiThread {
-                state = session.state; status = session.statusMessage
+                state = session.state; status = session.statusMessage; question = session.question
                 val c = session.screen.cols
                 if (c != screenCols) { screenCols = c; viewCols = startCols(c) }   // the BBS switched 40/80
             }
@@ -138,7 +144,7 @@ fun TerminalScreen(
         session.onBell = {
             if (settings.vibrateOnBell) vibrate(context)
         }
-        state = session.state; status = session.statusMessage
+        state = session.state; status = session.statusMessage; question = session.question
         onDispose { session.onStateChange = {}; session.onBell = {} }
     }
 
@@ -165,6 +171,8 @@ fun TerminalScreen(
             onPick = { askUpload = false; choose(it) },
         )
     }
+
+    question?.let { SshQuestionDialog(it) { text -> session.answer(text) } }
 
     if (askDownload) {
         DownloadDialog(
@@ -282,6 +290,34 @@ fun TerminalScreen(
             )
         }
     }
+}
+
+/** The SSH login needs a password, or the board's key changed.  [onAnswer] null = don't connect. */
+@Composable
+private fun SshQuestionDialog(q: SshQuestion, onAnswer: (String?) -> Unit) {
+    var text by remember(q) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {},      // a stray tap outside must not hang up
+        title = { Text(if (q is SshQuestion.KeyChanged) "This board's SSH key changed" else "SSH login") },
+        text = {
+            when (q) {
+                is SshQuestion.Password -> Column {
+                    if (q.retry) Text("The BBS didn't accept that. Try again.", fontSize = 13.sp)
+                    OutlinedTextField(
+                        text, { text = it }, singleLine = true, label = { Text(q.prompt) },
+                        visualTransformation = if (q.hidden) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = KeyboardOptions(keyboardType = if (q.hidden) KeyboardType.Password else KeyboardType.Text),
+                    )
+                }
+                is SshQuestion.KeyChanged -> Text(
+                    "It isn't the key this board had last time. That's normal if the board moved to another " +
+                        "computer or changed its software. If you don't know of a change, someone could be " +
+                        "posing as the board.\n\nNew key: ${q.fingerprint}", fontSize = 14.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onAnswer(text) }) { Text("Connect") } },
+        dismissButton = { TextButton(onClick = { onAnswer(null) }) { Text("Cancel") } },
+    )
 }
 
 /** Pick a protocol for a download the BBS is about to send. */

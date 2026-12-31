@@ -23,7 +23,7 @@ data class Entry(
     val lastConnected: Long = 0,
     val calls: Int = 0,
 ) {
-    enum class Protocol(val label: String) { TELNET("Telnet"), RAW("Raw TCP") }
+    enum class Protocol(val label: String, val defaultPort: Int) { TELNET("Telnet", 23), SSH("SSH", 22), RAW("Raw TCP", 23) }
     enum class Encoding(val label: String) { CP437("CP437"), UTF8("UTF-8") }
     enum class Backspace(val label: String, val code: Byte) { CTRL_H("^H", 8), DEL("DEL", 127) }
 

@@ -6,7 +6,7 @@ An open-source BBS terminal for Android, built for the way BBSes actually
 look: CP437 ANSI on an 80-column screen, shown on a phone in portrait with the
 keyboard up.
 
-> **Status:** step 1 of 3 plus downloads (telnet, ANSI/CP437 screen, 40/80-column view,
+> **Status:** step 1 of 3 plus downloads (telnet, SSH, ANSI/CP437 screen, 40/80-column view,
 > key bar, phone book, background connection, Zmodem/Ymodem/Xmodem downloads and uploads).  "BBSTerm" is a working name.
 
 ---
@@ -71,7 +71,14 @@ screen size.
 * **Telnet** with BINARY, SUPPRESS-GO-AHEAD, ECHO, TERMINAL-TYPE (sends "ANSI"
   by default, configurable) and NAWS window size; IAC escaping and CR/NUL
   handling.  **Raw TCP** for boards that don't speak telnet.
-* Planned: SSH, RLogin, and websocket (for boards that only offer a web terminal).
+* **SSH** (0.7.0): the entry's user name and saved password are sent if the
+  board wants them to connect; if there's no saved password, or it's refused,
+  the app asks.  Many boards let every SSH caller in and show their usual
+  login.  With no user name in the entry, "bbs" is sent.  Older ciphers and
+  key types are still offered, after the modern ones, for older BBS software.
+  The board's key is remembered on the first call, and the app asks before
+  connecting if it ever changes.
+* Planned: RLogin and websocket (for boards that only offer a web terminal).
 
 ### 6. Keyboard and key bar
 
@@ -170,7 +177,7 @@ connection is kept either way.
 | Step | What |
 |---|---|
 | **1 (this)** | Telnet/raw, ANSI/CP437 emulation, 40/80 viewport with keyboard-aware rows, key bar, phone book with import/export, settings, background connection |
-| 2 | SSH and RLogin (file transfers are done); scrollback viewer; capture to file; save screen as .ANS/.PNG; customisable key bar per board |
+| 2 | ~~SSH~~ (done in 0.7.0); RLogin (file transfers are done); scrollback viewer; capture to file; save screen as .ANS/.PNG; customisable key bar per board |
 | 3 | ~~ANSI music and SyncTERM sound~~ (done in 0.5.0); ~~sixel graphics~~ (done in 0.6.0); more fonts (Amiga Topaz, C64 PETSCII, 9-pixel VGA) |
 
 
@@ -201,11 +208,12 @@ Requirements: Android 8.0 (API 26) or newer; targets Android 17 (API 37).
 ```
 app/src/main/java/net/shadowscope/bbsterm/
   terminal/  Screen (virtual screen), AnsiParser, Cp437, BitmapFont
-  net/       Telnet (protocol layer), Session (socket -> telnet -> parser / transfer)
+  net/       Telnet (protocol layer), SshLink (SSH login and shell),
+             Session (socket -> telnet or SSH -> parser / transfer)
   audio/     SyncTermApc (APC commands), TermCache, Mixer + SoundEngine (AudioTrack),
              AudioDecoder (WAV + MediaCodec), AnsiMusic, Pcm
   transfer/  Zmodem/Xmodem receivers and senders, ZmodemDetector, AndroidDownloads/Uploads
-  data/      PhoneBook + Entry, SecretStore (Keystore), SynctermList, Settings
+  data/      PhoneBook + Entry, SecretStore (Keystore), HostKeys (SSH), SynctermList, Settings
   ui/        TerminalView (rendering, viewport, gestures, keyboard),
              TerminalScreen (key bar), PhoneBookScreen, SettingsScreen
 app/src/main/assets/fonts/   CP437 bitmap fonts

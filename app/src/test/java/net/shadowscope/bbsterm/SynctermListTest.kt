@@ -32,14 +32,16 @@ class SynctermListTest {
 
     @Test fun parsesSupportedEntries() {
         val list = SynctermList.parse(sample)
-        assertEquals(listOf("Example BBS", "C64 Board", "Raw"), list.map { it.entry.name })
+        assertEquals(listOf("Example BBS", "SSH only board", "C64 Board", "Raw"), list.map { it.entry.name })
         val a = list[0].entry
         assertEquals("bbs.example.com", a.host); assertEquals(2323, a.port)
         assertEquals(80, a.cols); assertEquals(50, a.rows); assertEquals("sysop", a.username)
         assertNull(list[0].password)
-        val c = list[1].entry
+        val h = list[1].entry
+        assertEquals(Entry.Protocol.SSH, h.protocol); assertEquals(22, h.port)
+        val c = list[2].entry
         assertEquals("c64.example.org", c.host); assertEquals(6400, c.port); assertEquals(40, c.cols)
-        assertEquals(Entry.Protocol.RAW, list[2].entry.protocol); assertEquals(23, list[2].entry.port)
+        assertEquals(Entry.Protocol.RAW, list[3].entry.protocol); assertEquals(23, list[3].entry.port)
     }
 
     @Test fun roundTrip() {
@@ -48,5 +50,7 @@ class SynctermListTest {
         assertEquals(1, back.size)
         assertEquals("h.example", back[0].entry.host)
         assertEquals(80, back[0].entry.cols)
+        val ssh = SynctermList.parse(SynctermList.write(listOf(e.copy(protocol = Entry.Protocol.SSH, port = 2222))))
+        assertEquals(Entry.Protocol.SSH, ssh[0].entry.protocol); assertEquals(2222, ssh[0].entry.port)
     }
 }
